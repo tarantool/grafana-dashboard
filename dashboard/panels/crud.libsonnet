@@ -29,6 +29,24 @@ local crud_quantile_warning(description) = std.join(
 
 local status_text(status) = (if status == 'ok' then 'success' else 'error');
 
+local atomic_batch_warning(description) = std.join(
+  '\n',
+  [description, |||
+    CRUD 1.8.0 or newer is required to use atomic_batch statistics.
+    Enable statistics with `crud.cfg{stats = true, stats_driver = 'metrics'}`
+  |||]
+);
+
+local atomic_batch_quantile_warning(description) = std.join(
+  '\n',
+  [description, |||
+    CRUD 1.8.0 or newer is required to use atomic_batch statistics.
+    Enable quantiles with `crud.cfg{stats = true, stats_driver = 'metrics', stats_quantiles = true}`.
+    If `No data` displayed yet data expected, try to calibrate tolerated error with
+    `crud.cfg{stats_quantile_tolerated_error=1e-4}`.
+  |||]
+);
+
 local operation_rps_template(
   cfg,
   title=null,
@@ -242,6 +260,134 @@ local operation_latency_object_many(
   ),
   operation=std.format('%s_many', operation_stripped),
   status=status,
+);
+
+local operation_rps_atomic_batch(
+  cfg,
+  title=null,
+  description=null,
+  status=null,
+      ) = operation_rps_template(
+  cfg,
+  title=title,
+  description=(
+    if description != null then
+      description
+    else
+      atomic_batch_warning(std.format(|||
+        Total count of %s atomic_batch requests to cluster spaces with CRUD module.
+        The batch time is recorded for every space involved in the transaction.
+        Graph shows average requests per second.
+      |||, status_text(status)))
+  ),
+  operation='atomic_batch',
+  status=status,
+);
+
+local operation_latency_atomic_batch(
+  cfg,
+  title=null,
+  description=null,
+  status=null,
+      ) = operation_latency_template(
+  cfg,
+  title=title,
+  description=(
+    if description != null then
+      description
+    else
+      atomic_batch_quantile_warning(std.format(|||
+        99th percentile of %s atomic_batch CRUD module requests latency with aging.
+      |||, status_text(status)))
+  ),
+  operation='atomic_batch',
+  status=status,
+);
+
+local atomic_batch_sub_op_rps(
+  cfg,
+  title=null,
+  description=null,
+  status=null,
+      ) = common.default_graph(
+  cfg,
+  title=title,
+  description=(
+    if description != null then
+      description
+    else
+      atomic_batch_warning(std.format(|||
+        Total count of %s atomic_batch sub-operations executed on storages
+        grouped by sub-operation. Graph shows average sub-operations per second.
+      |||, status_text(status)))
+  ),
+  min=0,
+  labelY1='sub-operations per second',
+  panel_height=8,
+  panel_width=6,
+).addTarget(
+  common.target(
+    cfg,
+    'tnt_crud_atomic_batch_sub_ops_count',
+    additional_filters={
+      [variable.datasource_type.prometheus]: {
+        status: ['=', status],
+      },
+      [variable.datasource_type.influxdb]: {
+        label_pairs_status: ['=', status],
+      },
+    },
+    legend={
+      [variable.datasource_type.prometheus]: '{{operation}} — {{alias}} — {{name}}',
+      [variable.datasource_type.influxdb]: '$tag_label_pairs_operation — $tag_label_pairs_alias — $tag_label_pairs_name',
+    },
+    group_tags=['label_pairs_operation', 'label_pairs_alias', 'label_pairs_name'],
+    rate=true,
+  )
+);
+
+local atomic_batch_sub_op_latency(
+  cfg,
+  title=null,
+  description=null,
+  status=null,
+      ) = common.default_graph(
+  cfg,
+  title=title,
+  description=(
+    if description != null then
+      description
+    else
+      atomic_batch_quantile_warning(std.format(|||
+        99th percentile of %s atomic_batch sub-operation execution latency
+        on storages with aging, grouped by sub-operation.
+      |||, status_text(status)))
+  ),
+  format='s',
+  min=0,
+  labelY1='99th percentile',
+  panel_height=8,
+  panel_width=6,
+).addTarget(
+  common.target(
+    cfg,
+    'tnt_crud_atomic_batch_sub_ops',
+    additional_filters={
+      [variable.datasource_type.prometheus]: {
+        status: ['=', status],
+        quantile: ['=', '0.99'],
+      },
+      [variable.datasource_type.influxdb]: {
+        label_pairs_status: ['=', status],
+        label_pairs_quantile: ['=', '0.99'],
+      },
+    },
+    legend={
+      [variable.datasource_type.prometheus]: '{{operation}} — {{alias}} — {{name}}',
+      [variable.datasource_type.influxdb]: '$tag_label_pairs_operation — $tag_label_pairs_alias — $tag_label_pairs_name',
+    },
+    group_tags=['label_pairs_operation', 'label_pairs_alias', 'label_pairs_name'],
+  ),
 );
 
 local operation_rps_select(
@@ -614,6 +760,94 @@ local module = {
     title=null,
     description=null,
   ):: operation_latency_borders(
+    cfg,
+    title=title,
+    description=description,
+    status='error',
+  ),
+
+  atomic_batch_success_rps(
+    cfg,
+    title='ATOMIC BATCH success requests',
+    description=null,
+  ):: operation_rps_atomic_batch(
+    cfg,
+    title=title,
+    description=description,
+    status='ok',
+  ),
+
+  atomic_batch_success_latency(
+    cfg,
+    title='ATOMIC BATCH success requests latency',
+    description=null,
+  ):: operation_latency_atomic_batch(
+    cfg,
+    title=title,
+    description=description,
+    status='ok',
+  ),
+
+  atomic_batch_error_rps(
+    cfg,
+    title='ATOMIC BATCH error requests',
+    description=null,
+  ):: operation_rps_atomic_batch(
+    cfg,
+    title=title,
+    description=description,
+    status='error',
+  ),
+
+  atomic_batch_error_latency(
+    cfg,
+    title='ATOMIC BATCH error requests latency',
+    description=null,
+  ):: operation_latency_atomic_batch(
+    cfg,
+    title=title,
+    description=description,
+    status='error',
+  ),
+
+  atomic_batch_sub_op_success_rps(
+    cfg,
+    title='ATOMIC BATCH sub-ops success requests',
+    description=null,
+  ):: atomic_batch_sub_op_rps(
+    cfg,
+    title=title,
+    description=description,
+    status='ok',
+  ),
+
+  atomic_batch_sub_op_success_latency(
+    cfg,
+    title='ATOMIC BATCH sub-ops success latency',
+    description=null,
+  ):: atomic_batch_sub_op_latency(
+    cfg,
+    title=title,
+    description=description,
+    status='ok',
+  ),
+
+  atomic_batch_sub_op_error_rps(
+    cfg,
+    title='ATOMIC BATCH sub-ops error requests',
+    description=null,
+  ):: atomic_batch_sub_op_rps(
+    cfg,
+    title=title,
+    description=description,
+    status='error',
+  ),
+
+  atomic_batch_sub_op_error_latency(
+    cfg,
+    title='ATOMIC BATCH sub-ops error latency',
+    description=null,
+  ):: atomic_batch_sub_op_latency(
     cfg,
     title=title,
     description=description,

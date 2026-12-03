@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Panel with CRUD safe mode status (#249)
 - Panel with time of last CRUD router cache clear (#250)
-
 - Failover coordinator section with status and visibility panels (#247)
+- Panels with CRUD `atomic_batch` requests and `atomic_batch` sub-operations statistics (#251)
 
 ### Changed
 
